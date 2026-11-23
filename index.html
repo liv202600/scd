@@ -1103,61 +1103,69 @@
         function isLivArchivedPublication(work) {
             return work.msStatus === '출간 완료';
         }
-        function isPublishedSeriesFullyRegistered(writer, rootWork) {
-            const ids = new Set([String(rootWork.id)]);
-            let changed = true;
-            while (changed) {
-                changed = false;
-                for (const work of writer.works || []) {
-                    if (work.parentId != null && ids.has(String(work.parentId)) && !ids.has(String(work.id))) {
-                        ids.add(String(work.id)); changed = true;
-                    }
+        function getPublishedArchiveGroups(writers) {
+            const groups = [];
+            for (const writer of writers) {
+                const works = writer.works || [];
+                const byId = new Map(works.map(work => [String(work.id), work]));
+                const children = new Map();
+                for (const work of works) {
+                    if (work.parentId == null) continue;
+                    const parent = byId.get(String(work.parentId));
+                    if (!parent) continue;
+                    if (!children.has(parent)) children.set(parent, []);
+                    children.get(parent).push(work);
                 }
+
+                const visited = new Set();
+                function visit(work, group) {
+                    if (visited.has(work)) return;
+                    visited.add(work);
+                    if (isLivArchivedPublication(work)) {
+                        const checked = Array.isArray(work.platforms) ? work.platforms : [];
+                        const missing = platforms.filter(site => !checked.includes(site));
+                        const pubDate = getLivRegistrationPublicationDate(writer, work).date;
+                        if (!group) {
+                            group = { rows: [], missingSites: new Set(), pubDate: '', hasUpcoming: false };
+                            groups.push(group);
+                        }
+                        group.rows.push({ writer, work, isChild: group.rows.length > 0,
+                            allChecked: missing.length === 0, remaining: missing.length, pubDate });
+                        for (const site of missing) group.missingSites.add(site);
+                        if (pubDate && (!group.pubDate || pubDate < group.pubDate)) group.pubDate = pubDate;
+                    } else if (group) {
+                        group.hasUpcoming = true;
+                    }
+                    for (const child of children.get(work) || []) visit(child, group);
+                }
+                for (const work of works) {
+                    if (work.parentId == null || !byId.has(String(work.parentId))) visit(work, null);
+                }
+                // Keep records visible if a legacy import contains a circular parent link.
+                for (const work of works) if (!visited.has(work)) visit(work, null);
             }
-            return (writer.works || []).filter(work => ids.has(String(work.id))).every(work =>
-                isLivArchivedPublication(work) && Array.isArray(work.platforms) && platforms.every(platform => work.platforms.includes(platform)));
+            function oldestFirst(a, b) {
+                if (!a.pubDate || !b.pubDate) return Number(!a.pubDate) - Number(!b.pubDate);
+                return a.pubDate.localeCompare(b.pubDate);
+            }
+            for (const group of groups) {
+                group.rows.sort((a, b) => Number(a.isChild) - Number(b.isChild) || oldestFirst(a, b));
+            }
+            return groups.sort((a, b) =>
+                b.missingSites.size - a.missingSites.size
+                || (a.missingSites.size === 0 ? Number(b.hasUpcoming) - Number(a.hasUpcoming) : 0)
+                || oldestFirst(a, b));
         }
         function renderPublished(c) {
-            c.innerHTML = `<div class="card" style="margin-bottom:20px;"><h2 style="margin-top:0; padding-bottom:10px; border-bottom:2px solid #eee;">출간 완료작 보관소 <span id="published-count" style="font-size:1rem; color:var(--main-pink);"></span></h2><div style="font-size:0.85rem; color:#666;">출간이 완료된 작품들의 론칭 플랫폼을 한눈에 확인하세요. (후속권까지 모든 플랫폼 론칭 완료 시 맨 하단으로 이동)</div></div><div id="published-container" class="card" style="padding:0; border:none; box-shadow:none; background:transparent;"></div>`;
+            c.innerHTML = `<div class="card" style="margin-bottom:20px;"><h2 style="margin-top:0; padding-bottom:10px; border-bottom:2px solid #eee;">출간 완료작 보관소 <span id="published-count" style="font-size:1rem; color:var(--main-pink);"></span></h2><div style="font-size:0.85rem; color:#666;">미등록 출간처가 많은 작품부터, 남은 곳이 같으면 먼저 출간한 작품부터 표시합니다. 출간된 후속권도 함께 확인하며, 같은 출간처는 한 곳으로 셉니다.</div></div><div id="published-container" class="card" style="padding:0; border:none; box-shadow:none; background:transparent;"></div>`;
             const pc = document.getElementById('published-container');
-            
-            let parentPublished = [];
-            livData.writers.forEach(w => {
-                (w.works || []).forEach(wk => {
-                    if (isLivArchivedPublication(wk)) {
-                        let allChecked = wk.platforms && platforms.every(p => wk.platforms.includes(p));
-                        if (!wk.parentId) {
-                            parentPublished.push({ writer: w, work: wk, allChecked: allChecked, pubDate: wk.pubDate || '' });
-                        } else {
-                            let parent = w.works.find(p => p.id === wk.parentId && isLivArchivedPublication(p));
-                            if (!parent) parentPublished.push({ writer: w, work: wk, allChecked: allChecked, pubDate: wk.pubDate || '' });
-                        }
-                    }
-                });
+            const groups = getPublishedArchiveGroups(livData.writers);
+            const allPublished = groups.flatMap(group => {
+                group.rows[0].seriesRemaining = group.missingSites.size;
+                return group.rows;
             });
-
-            parentPublished.forEach(item => {
-                item.seriesAllChecked = isPublishedSeriesFullyRegistered(item.writer, item.work);
-            });
-            parentPublished.sort((a, b) => {
-                if (a.seriesAllChecked !== b.seriesAllChecked) return a.seriesAllChecked ? 1 : -1;
-                return a.pubDate.localeCompare(b.pubDate); 
-            });
-
-            let allPublished = [];
-            parentPublished.forEach(pItem => {
-                allPublished.push({ writer: pItem.writer, work: pItem.work, allChecked: pItem.allChecked, isChild: false });
-                
-                let children = pItem.writer.works.filter(c => c.parentId === pItem.work.id && isLivArchivedPublication(c));
-                children.sort((a,b) => (a.pubDate||'').localeCompare(b.pubDate||''));
-                children.forEach(c => {
-                    let cChecked = c.platforms && platforms.every(p => c.platforms.includes(p));
-                    allPublished.push({ writer: pItem.writer, work: c, allChecked: cChecked, isChild: true });
-                });
-            });
-
             const countEl = document.getElementById('published-count');
-            if(countEl) countEl.innerText = `(${parentPublished.length}작품)`;
+            if(countEl) countEl.innerText = `(${groups.length}작품)`;
             let h = '';
             if (allPublished.length === 0) {
                 h = `<div class="card" style="text-align:center; padding:40px; color:#888;">출간 완료된 작품이 없습니다.</div>`;
@@ -1173,7 +1181,7 @@
                     let rc = isC ? 'row-child' : '';
                     let px = isC ? `<span class="child-indicator">└</span>` : '';
                     let bT = wk.title.replace(/\s*\d+권$/,'').replace(/'/g,"\\'");
-                    let sH = `<div class="platform-box" style="margin-top:0; padding:10px;"><div class="platform-box-title" style="margin-bottom:8px;"><span>론칭 플랫폼</span><button class="btn-del" style="height:22px; line-height:20px; font-size:0.7rem;" onclick="revertStatus(${w.id}, ${wk.id})">상태 변경</button></div><div class="platform-grid">${platforms.map(p=>`<label><input type="checkbox" ${wk.platforms&&wk.platforms.includes(p)?'checked':''} onchange="togglePlatform(${w.id}, ${wk.id}, '${p}')"> ${p}</label>`).join('')}</div></div>`;
+                    let sH = `<div class="platform-box" style="margin-top:0; padding:10px;"><div class="platform-box-title" style="margin-bottom:8px;"><span>론칭 플랫폼 · ${isC ? '이 권' : '작품 전체'} 미등록 ${isC ? item.remaining : item.seriesRemaining}곳</span><button class="btn-del" style="height:22px; line-height:20px; font-size:0.7rem;" onclick="revertStatus(${w.id}, ${wk.id})">상태 변경</button></div><div class="platform-grid">${platforms.map(p=>`<label><input type="checkbox" ${wk.platforms&&wk.platforms.includes(p)?'checked':''} onchange="togglePlatform(${w.id}, ${wk.id}, '${p}')"> ${p}</label>`).join('')}</div></div>`;
                     let sqH = !isC ? `<select class="input-select" style="padding:0 6px; width:45px; height:28px!important;" onchange="updateWork(${w.id}, ${wk.id}, 'sequel', this.value)"><option value="N" ${wk.sequel==='N'?'selected':''}>N</option><option value="Y" ${wk.sequel==='Y'?'selected':''}>Y</option></select>${wk.sequel==='Y'?`<button class="btn" style="background:#ddd; color:#333; height:28px!important; line-height:28px; padding:0 6px; font-size:0.7rem;" onclick="addSequel(${w.id}, ${wk.id}, '${bT}')">생성</button>`:''}` : `<span style="color:#aaa; font-size:0.7rem;">종속</span>`;
                     
                     h += `<tr class="${rc}" style="${opacityStyle}">
