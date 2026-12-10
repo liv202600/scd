@@ -1416,10 +1416,32 @@
             </div>`;
         }
 
-        function getAllWorkOptions() {
-            let opts = '<option value="">작품 선택</option>';
-            getSortedWriters().forEach(w => (w.works || []).forEach(wk => { opts += `<option value="${w.id}|${wk.id}">[${escapeHtml(w.name)}] ${escapeHtml(wk.title)}</option>`; }));
-            return opts;
+        function registeredWebtoonWorks(currentContract) {
+            const keys = new Set((livData.webtoons || []).map(item => `${item.writerId}|${item.workId}`));
+            if (currentContract) keys.delete(`${currentContract.writerId}|${currentContract.workId}`);
+            return keys;
+        }
+
+        function getAllWorkOptions(excluded = new Set()) {
+            const options = [];
+            for (const writer of getSortedWriters()) {
+                for (const work of writer.works || []) {
+                    const key = `${writer.id}|${work.id}`;
+                    if (excluded.has(key)) continue;
+                    options.push(`<option value="${escapeHtml(key)}">[${escapeHtml(writer.name)}] ${escapeHtml(work.title)}</option>`);
+                }
+            }
+            const prompt = options.length ? '작품 선택' : '등록할 수 있는 작품이 없습니다';
+            return `<option value="">${prompt}</option>` + options.join('');
+        }
+
+        function refreshWebtoonWorkSelect(currentContract, selection) {
+            const select = document.getElementById('wt-modal-work');
+            select.innerHTML = getAllWorkOptions(registeredWebtoonWorks(currentContract));
+            select.value = selection;
+            if (select.selectedIndex < 0) select.selectedIndex = 0;
+            select.disabled = select.options.length === 1;
+            document.getElementById('wt-modal-save').disabled = select.disabled;
         }
 
         function renderWebtoon(c) {
@@ -1704,7 +1726,7 @@ function gwEnsureModals() {
         <div style="display:flex; gap:10px; margin-top:20px;"><button class="btn btn-del" style="flex:1; height:36px!important;" onclick="closeWorkEditModal()">취소</button><button class="btn btn-black" style="flex:1; height:36px!important;" onclick="saveWorkEditModal()">저장</button></div>
       </div>
     </div>
-    <div class="modal-overlay" id="webtoon-modal"><div class="modal-content large"><h3 id="webtoon-modal-title" style="margin-top:0; color:var(--main-pink);">웹툰 계약 등록</h3><div class="modal-form-grid"><div class="modal-field" style="grid-column:1/-1;"><label>작품</label><select id="wt-modal-work" class="input-select"></select></div><div class="modal-field"><label>에이전시</label><input id="wt-modal-agency" class="input-text"></div><div class="modal-field"><label>계약 비율</label><input id="wt-modal-ratio" class="input-text" placeholder="예: 80%"></div><div class="modal-field"><label>진척도</label><select id="wt-modal-status" class="input-select"></select></div><div class="modal-field"><label>MG 수령일</label><input id="wt-modal-mgdate" type="date" class="input-date"></div><div class="modal-field"><label>MG 금액</label><input id="wt-modal-mgamount" type="number" class="input-text"></div></div><div style="margin-top:16px; display:grid; grid-template-columns:150px minmax(0,1fr); gap:16px; align-items:start;"><div><img id="wt-modal-preview" src="${DEFAULT_WORK_COVER}" class="webtoon-cover" style="aspect-ratio:3/4;"><label class="btn btn-del" style="display:block; text-align:center; margin-top:8px; height:32px; line-height:30px; cursor:pointer;">대표 이미지 선택<input id="wt-modal-file" type="file" accept="image/*" style="display:none"></label></div><div class="webtoon-info-box">작품별로 별도 이미지를 등록하지 않으면 기본적으로 첨부해주신 LIV 이미지를 대표 이미지로 표시합니다.</div></div><div style="display:flex; gap:10px; margin-top:20px;"><button class="btn btn-del" style="flex:1; height:36px!important;" onclick="closeWebtoonModal()">취소</button><button class="btn btn-black" style="flex:1; height:36px!important;" onclick="saveWebtoonModal()">저장</button></div></div></div>
+    <div class="modal-overlay" id="webtoon-modal"><div class="modal-content large"><h3 id="webtoon-modal-title" style="margin-top:0; color:var(--main-pink);">웹툰 계약 등록</h3><div class="modal-form-grid"><div class="modal-field" style="grid-column:1/-1;"><label>작품</label><select id="wt-modal-work" class="input-select"></select></div><div class="modal-field"><label>에이전시</label><input id="wt-modal-agency" class="input-text"></div><div class="modal-field"><label>계약 비율</label><input id="wt-modal-ratio" class="input-text" placeholder="예: 80%"></div><div class="modal-field"><label>진척도</label><select id="wt-modal-status" class="input-select"></select></div><div class="modal-field"><label>MG 수령일</label><input id="wt-modal-mgdate" type="date" class="input-date"></div><div class="modal-field"><label>MG 금액</label><input id="wt-modal-mgamount" type="number" class="input-text"></div></div><div style="margin-top:16px; display:grid; grid-template-columns:150px minmax(0,1fr); gap:16px; align-items:start;"><div><img id="wt-modal-preview" src="${DEFAULT_WORK_COVER}" class="webtoon-cover" style="aspect-ratio:3/4;"><label class="btn btn-del" style="display:block; text-align:center; margin-top:8px; height:32px; line-height:30px; cursor:pointer;">대표 이미지 선택<input id="wt-modal-file" type="file" accept="image/*" style="display:none"></label></div><div class="webtoon-info-box">작품별로 별도 이미지를 등록하지 않으면 기본적으로 첨부해주신 LIV 이미지를 대표 이미지로 표시합니다.</div></div><div style="display:flex; gap:10px; margin-top:20px;"><button class="btn btn-del" style="flex:1; height:36px!important;" onclick="closeWebtoonModal()">취소</button><button class="btn btn-black" style="flex:1; height:36px!important;" id="wt-modal-save" onclick="saveWebtoonModal()">저장</button></div></div></div>
     <div class="modal-overlay" id="sales-detail-modal"><div class="modal-content large"><h3 id="sales-detail-title" style="margin-top:0; color:var(--main-pink);">월별 상세</h3><div id="sales-detail-body"></div><button class="btn btn-black" style="width:100%; margin-top:18px; height:36px!important;" onclick="closeSalesDetailModal()">닫기</button></div></div>
   `);
   document.getElementById('work-edit-file').addEventListener('change', handleWorkEditFile);
@@ -3038,12 +3060,11 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
   window.openWebtoonModal = function(id=null) {
     if (typeof gwEnsureModals === 'function') gwEnsureModals();
     currentEditingWebtoon = id;
-    const item = id ? (livData.webtoons || []).find(x => x.id === id) : null;
+    const item = id == null ? null : (livData.webtoons || []).find(contract => String(contract.id) === String(id));
 
     document.getElementById('webtoon-modal-title').innerText = item ? '웹툰 계약 수정' : '웹툰 계약 등록';
-    document.getElementById('wt-modal-work').innerHTML = getAllWorkOptions();
+    refreshWebtoonWorkSelect(item, item ? `${item.writerId}|${item.workId}` : '');
     document.getElementById('wt-modal-status').innerHTML = WT_STEPS_EXACT.map(s => `<option>${s}</option>`).join('');
-    document.getElementById('wt-modal-work').value = item ? `${item.writerId}|${item.workId}` : '';
     document.getElementById('wt-modal-agency').value = item?.agency || '';
     document.getElementById('wt-modal-ratio').value = item?.ratio || '';
     document.getElementById('wt-modal-status').value = wtStatusExact(item?.status);
@@ -4041,6 +4062,13 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
     preview.style.background = '#fafafa';
   }
 
+  window.addEventListener('liv-data-ready', () => {
+    const modal = document.getElementById('webtoon-modal');
+    if (!modal?.classList.contains('show')) return;
+    const current = currentEditingWebtoon == null ? null : (livData.webtoons || []).find(item => String(item.id) === String(currentEditingWebtoon));
+    refreshWebtoonWorkSelect(current, document.getElementById('wt-modal-work').value);
+  });
+
   const previousOpenWebtoonModal = window.openWebtoonModal;
   window.openWebtoonModal = function(id=null) {
     if (typeof previousOpenWebtoonModal === 'function') previousOpenWebtoonModal(id);
@@ -4080,10 +4108,6 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
     const workSelect = document.getElementById('wt-modal-work');
     if (!workSelect || !workSelect.value) return alert('작품을 선택하세요.');
 
-    const [writerId, workId] = workSelect.value.split('|').map(Number);
-    const ref = getWorkRef(writerId, workId);
-    if (!ref.writer || !ref.work) return alert('작품 정보를 찾을 수 없습니다.');
-
     if (!Array.isArray(livData.webtoons)) livData.webtoons = [];
     const modal = document.getElementById('webtoon-modal');
     const newImage = modal ? (modal.dataset.tempImage || '') : '';
@@ -4091,11 +4115,22 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
     const editing = currentEditingWebtoon !== null && currentEditingWebtoon !== undefined && currentEditingWebtoon !== '';
     const existing = editing ? livData.webtoons.find(x => String(x.id) === String(currentEditingWebtoon)) : null;
 
+    if (editing && !existing) return alert('이 웹툰 계약은 이미 삭제되었습니다. 등록 창을 다시 열어 주세요.');
+    if (registeredWebtoonWorks(existing).has(workSelect.value)) {
+      refreshWebtoonWorkSelect(existing, existing ? `${existing.writerId}|${existing.workId}` : '');
+      return alert('이미 웹툰으로 등록된 작품입니다.');
+    }
+
+    const [writerId, workId] = workSelect.value.split('|');
+    const writer = livData.writers.find(item => String(item.id) === writerId);
+    const work = writer?.works?.find(item => String(item.id) === workId);
+    if (!work) return alert('작품 정보를 찾을 수 없습니다.');
+
     const payload = {
-      writerId,
-      workId,
-      writerName: ref.writer.name,
-      title: ref.work.title,
+      writerId: writer.id,
+      workId: work.id,
+      writerName: writer.name,
+      title: work.title,
       agency: (document.getElementById('wt-modal-agency')?.value || '').trim(),
       ratio: (document.getElementById('wt-modal-ratio')?.value || '').trim(),
       status: document.getElementById('wt-modal-status')?.value || '',
