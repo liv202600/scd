@@ -1182,8 +1182,8 @@
         }
 
         /* ★ 출간 완료작 보관소 - 임의 추가 버튼 완벽 삭제 ★ */
-        function isLivArchivedPublication(work) {
-            return work.msStatus === '출간 완료';
+        function isLivPublishedWork(work) {
+            return work.msStatus === '출간 완료' || !!work.completedDates?.pubDate;
         }
         function getPublishedArchiveGroups(writers) {
             const groups = [];
@@ -1203,7 +1203,7 @@
                 function visit(work, group) {
                     if (visited.has(work)) return;
                     visited.add(work);
-                    if (isLivArchivedPublication(work)) {
+                    if (isLivPublishedWork(work)) {
                         const checked = Array.isArray(work.platforms) ? work.platforms : [];
                         const missing = platforms.filter(site => !checked.includes(site));
                         const pubDate = getLivRegistrationPublicationDate(writer, work).date;
@@ -1762,7 +1762,7 @@
         function deleteWriter(wId) { if(!confirm('계정을 삭제할까요?'))return; livData.writers=livData.writers.filter(w=>w.id!==wId); saveData(); changeView('dashboard'); }
         function updateWork(wId, workId, key, val) { const w = livData.writers.find(x => x.id === wId); const work = w.works.find(x => x.id === workId); if(!work) return; if(['msStatus','coverStatus'].includes(key)) livSetWorkStage(work,key,val); else work[key] = val; saveData(); if (['msStatus', 'coverStatus', 'sequel', 'title'].includes(key) || currentViewName === 'work-detail') { changeView(currentViewName, currentViewParam); } }
         function togglePlatform(wId, workId, p) { const wk=livData.writers.find(x=>x.id===wId).works.find(x=>x.id===workId); if(!wk.platforms)wk.platforms=[]; if(wk.platforms.includes(p))wk.platforms=wk.platforms.filter(x=>x!==p); else wk.platforms.push(p); saveData(); changeView(currentViewName, currentViewParam); }
-        function revertStatus(wId, workId) { updateWork(wId, workId, 'msStatus', '출간 대기'); }
+        function revertStatus(wId, workId) { updateWork(wId, workId, 'msStatus', '출간 준비'); }
         function openWriterModal() { document.getElementById('writer-modal').classList.add('show'); closeSidebarMobile(); }
         function closeWriterModal() { document.getElementById('writer-modal').classList.remove('show'); document.getElementById('new-writer-name').value = ''; }
         function confirmAddWriter() {
@@ -10742,7 +10742,7 @@ function livPublicationProgress(work) {
   if (rank === 0 && work.proofDate) rank = 1;
   if (flags.proofDate) rank = Math.max(rank, 2);
   if (flags.proofDate2) rank = Math.max(rank, 4);
-  if (flags.pubDate) rank = 5;
+  if (isLivPublishedWork(work)) rank = 5;
   const published = rank === 5;
   const coverDone = !!flags.coverDate || work.coverStatus === '제작 완료';
   const steps = [
@@ -10928,7 +10928,7 @@ function getLivRegistrationPublicationDate(writer, work) {
         if (!parent || seen.has(String(parent.id))) return {date:'',inherited:false};
         seen.add(String(parent.id));first=parent;
     }
-    const isPublished=isLivArchivedPublication(first)||!!first.completedDates?.pubDate;
+    const isPublished=isLivPublishedWork(first);
     return first!==work && isPublished && livRegistrationDayNumber(first.pubDate)!==null
         ? {date:first.pubDate,inherited:true} : {date:'',inherited:false};
 }
@@ -10936,12 +10936,11 @@ function getLivRegistrationGroups(writers, sites, today) {
     const todayNumber = livRegistrationDayNumber(today);
     const groups = sites.map(site=>({site,items:[]}));
     for (const writer of writers || []) for (const work of writer.works || []) {
-        const archived = isLivArchivedPublication(work);
-        if (!archived && !work.completedDates?.pubDate) continue;
+        if (!isLivPublishedWork(work)) continue;
         const publication = getLivRegistrationPublicationDate(writer,work);
         const published = livRegistrationDayNumber(publication.date);
         const dateIsFuture = published!==null && todayNumber!==null && published>todayNumber;
-        if (dateIsFuture && !archived) continue;
+        if (dateIsFuture && work.msStatus !== '출간 완료') continue;
         const days = published!==null && todayNumber!==null && !dateIsFuture ? todayNumber-published : null;
         for (const group of groups) {
             if (Array.isArray(work.platforms) && work.platforms.includes(group.site)) continue;
