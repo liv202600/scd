@@ -3915,8 +3915,9 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
       } catch(e) {}
     }
 
+    const heading = `<h2 style="margin:0;">웹툰 <small style="font-size:.85rem; color:#666; white-space:nowrap;">전체 계약작 ${registeredWebtoonWorks().size}작품</small></h2>`;
     if (isPhoneAppModeDesktopFix()) {
-      c.innerHTML = `<div class="card" style="margin-bottom:14px;"><div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;"><h2 style="margin:0;">웹툰</h2><button class="btn btn-black" onclick="openWebtoonModal()">+ 웹툰 등록</button></div></div><div id="webtoon-mobile-list"></div>`;
+      c.innerHTML = `<div class="card" style="margin-bottom:14px;"><div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">${heading}<button class="btn btn-black" onclick="openWebtoonModal()">+ 웹툰 등록</button></div></div><div id="webtoon-mobile-list"></div>`;
       const mobileBox = document.getElementById('webtoon-mobile-list');
       if (!list.length) {
         mobileBox.innerHTML = `<div class="card" style="text-align:center; padding:36px; color:#888; width:100%;">등록된 웹툰 계약 작품이 없습니다.</div>`;
@@ -3942,7 +3943,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
       return;
     }
 
-    c.innerHTML = `<div class="card" style="margin-bottom:20px;"><div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;"><h2 style="margin:0;">웹툰</h2><button class="btn btn-black" onclick="openWebtoonModal()">+ 웹툰 등록</button></div></div><div id="webtoon-list"></div>`;
+    c.innerHTML = `<div class="card" style="margin-bottom:20px;"><div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">${heading}<button class="btn btn-black" onclick="openWebtoonModal()">+ 웹툰 등록</button></div></div><div id="webtoon-list"></div>`;
     const box = document.getElementById('webtoon-list');
 
     if (!list.length) {
