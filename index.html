@@ -1226,15 +1226,10 @@
                 || titles.compare(a.rows[0].writer.name, b.rows[0].writer.name));
         }
         function renderPublished(c) {
-            c.innerHTML = `<div class="card" style="margin-bottom:20px;"><h2 style="margin-top:0; padding-bottom:10px; border-bottom:2px solid #eee;">출간 완료작 보관소 <span id="published-count" style="font-size:1rem; color:var(--main-pink);"></span></h2><div style="font-size:0.85rem; color:#666;">출간된 권을 기준으로 미등록 CP가 많은 작품부터 표시합니다. 여러 권에 같은 CP가 남아 있으면 한 곳으로 셉니다. 남은 곳이 같으면 등록할 권 중 먼저 출간한 순서로, 모두 등록한 작품은 맨 아래에 표시합니다.</div></div><div id="published-container" class="card" style="padding:0; border:none; box-shadow:none; background:transparent;"></div>`;
+            c.innerHTML = `<div class="card" style="margin-bottom:20px;"><h2 style="margin:0;">출간 완료작 보관소 <span id="published-count" style="font-size:1rem; color:var(--main-pink);"></span></h2></div><div id="published-container" class="card" style="padding:0; border:none; box-shadow:none; background:transparent;"></div>`;
             const pc = document.getElementById('published-container');
             const groups = getPublishedArchiveGroups(livData.writers);
-            const allPublished = groups.flatMap(group => {
-                group.rows[0].seriesRemaining = group.missingSites.size;
-                group.rows[0].seriesSortDate = group.sortDate;
-                if (group.rows.length > 1 && group.rows[0].work.parentId == null) group.rows[0].volume ??= 1;
-                return group.rows;
-            });
+            const allPublished = groups.flatMap(group => group.rows);
             const countEl = document.getElementById('published-count');
             if(countEl) countEl.innerText = `(${groups.length}작품)`;
             let h = '';
@@ -1247,16 +1242,12 @@
                     let w = item.writer;
                     let wk = item.work;
                     let isC = item.isChild;
-                    let opacityStyle = (isC ? item.remaining : item.seriesRemaining) === 0 ? 'opacity: 0.6;' : '';
-                    const volumeLabel = item.volume != null ? item.volume + '권' : '론칭 플랫폼';
-                    const volumeStatus = item.remaining ? '미등록 CP ' + item.remaining + '곳' : 'CP 등록 완료';
-                    const seriesStatus = item.seriesRemaining ? '작품 전체 미등록 CP ' + item.seriesRemaining + '곳' : '작품 전체 CP 등록 완료';
-                    const dateLabel = item.seriesRemaining && item.seriesSortDate ? ' · 미등록 권 출간일 ' + item.seriesSortDate : '';
+                    let opacityStyle = item.remaining === 0 ? 'opacity: 0.6;' : '';
                     
                     let rc = isC ? 'row-child' : '';
                     let px = isC ? `<span class="child-indicator">└</span>` : '';
                     let bT = wk.title.replace(/\s*\d+권$/,'').replace(/'/g,"\\'");
-                    let sH = `<div class="platform-box" style="margin-top:0; padding:10px;"><div class="platform-box-title" style="margin-bottom:8px;"><span>${volumeLabel} · ${volumeStatus}</span><button class="btn-del" style="height:22px; line-height:20px; font-size:0.7rem;" onclick="revertStatus(${w.id}, ${wk.id})">상태 변경</button></div><div class="platform-grid">${platforms.map(p=>`<label><input type="checkbox" ${wk.platforms&&wk.platforms.includes(p)?'checked':''} onchange="togglePlatform(${w.id}, ${wk.id}, '${p}')"> ${p}</label>`).join('')}</div></div>`;
+                    let sH = `<div class="platform-box" style="margin-top:0; padding:10px;"><div class="platform-box-title" style="margin-bottom:8px;"><span>론칭 플랫폼</span><button class="btn-del" style="height:22px; line-height:20px; font-size:0.7rem;" onclick="revertStatus(${w.id}, ${wk.id})">상태 변경</button></div><div class="platform-grid">${platforms.map(p=>`<label><input type="checkbox" ${wk.platforms&&wk.platforms.includes(p)?'checked':''} onchange="togglePlatform(${w.id}, ${wk.id}, '${p}')"> ${p}</label>`).join('')}</div></div>`;
                     let sqH = !isC ? `<select class="input-select" style="padding:0 6px; width:45px; height:28px!important;" onchange="updateWork(${w.id}, ${wk.id}, 'sequel', this.value)"><option value="N" ${wk.sequel==='N'?'selected':''}>N</option><option value="Y" ${wk.sequel==='Y'?'selected':''}>Y</option></select>${wk.sequel==='Y'?`<button class="btn" style="background:#ddd; color:#333; height:28px!important; line-height:28px; padding:0 6px; font-size:0.7rem;" onclick="addSequel(${w.id}, ${wk.id}, '${bT}')">생성</button>`:''}` : `<span style="color:#aaa; font-size:0.7rem;">종속</span>`;
                     
                     h += `<tr class="${rc}" style="${opacityStyle}">
@@ -1266,7 +1257,6 @@
                                 <label style="cursor:pointer; flex-shrink:0;" title="표지 등록"><img src="${wk.coverImg||'https://via.placeholder.com/75x105?text=Cover'}" class="cover-thumb" id="thumb-${wk.id}"><input type="file" style="display:none;" accept="image/*" onchange="uploadWorkCover(this, ${w.id}, ${wk.id})"></label>
                                 <div class="mobile-title-wrap" style="display:flex; flex-direction:column; gap:6px; flex-grow:1;">
                                     <div style="display:flex; align-items:center; gap:5px;">${px}<span class="clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})" style="font-weight: 800; font-size: 0.95rem; color: #222; word-break: keep-all; padding-top:4px;">${escapeHtml(wk.title)}</span></div>
-                                    ${isC ? '' : `<div style="font-size:0.8rem;font-weight:700;color:var(--black);">${seriesStatus}${dateLabel}</div>`}
                                     <div class="mobile-only" style="flex-wrap:wrap; align-items:center; gap:6px; background:rgba(0,0,0,0.03); padding:5px 8px; border-radius:4px; border:1px solid #eaeaea;">
                                         <span style="font-size:0.75rem; font-weight:bold; color:#666;">인세:</span><input type="number" class="input-text" style="width:55px; height:28px!important;" value="${wk.royalty}" onchange="updateWork(${w.id}, ${wk.id}, 'royalty', this.value)">%
                                         <span style="font-size:0.75rem; font-weight:bold; color:#666; margin-left:5px;">후속:</span>${sqH}
