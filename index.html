@@ -99,6 +99,15 @@
         .evt-writer, .week-evt-writer { font-size: 0.75rem; font-weight: 800; color: #555; background: rgba(255,255,255,0.6); padding: 1px 4px; border-radius: 3px; margin-left: 5px; flex-shrink: 0; }
 
         .ev-pub { background: var(--color-pub); border-left-color: #a3b8ac; }
+        .monthly-pub-group.ev-pub { background: transparent; min-width: 0; }
+        .monthly-pub-group > summary {
+            cursor: pointer; border-left: 3px solid #a3b8ac; border-radius: 4px;
+            background: var(--color-pub); color: #33483d; padding: 4px 6px;
+            font-size: .75rem; font-weight: 700;
+        }
+        .monthly-pub-group[open] > summary { margin-bottom: 2px; }
+        .monthly-pub-group .evt-title { white-space: normal; overflow-wrap: anywhere; }
+        .day-box:has(.monthly-pub-group[open]) > [id^="cal-day-"] { flex-shrink: 0; }
         .ev-cover { background: var(--color-cover); border-left-color: #ffbba1; }
         .ev-proof1 { background: var(--color-proof); border-left-color: #ff9db3; }
         .ev-proof2 { background: #ffe3fa; border-left-color: #d991ce; }
@@ -198,6 +207,16 @@
             .main-container.view-calendar .event-item { height: 14px; padding: 1px 2px; margin-bottom: 1px; border-left-width: 2px; }
             .main-container.view-calendar .evt-title { display: none !important; }
             .main-container.view-calendar .evt-writer { font-size: 0.55rem !important; margin: 0; padding: 0; }
+
+            .monthly-pub-group > summary { padding: 3px 1px; border-left-width: 2px; font-size: .65rem; }
+            .main-container.view-calendar .day-box:has(.monthly-pub-group[open]) { overflow-y: auto !important; }
+            .main-container.view-calendar .monthly-pub-group .event-item {
+                flex-direction: column; align-items: flex-start; height: auto; gap: 1px;
+            }
+            .main-container.view-calendar .monthly-pub-group .evt-title {
+                display: block !important; font-size: .65rem; line-height: 1.3;
+            }
+            .main-container.view-calendar .monthly-pub-group .evt-writer { overflow-wrap: anywhere; }
 
             /* 캘린더 상단 헤더 가독성 */
             .cal-header-wrap { flex-direction: column !important; align-items: center !important; gap: 12px !important; }
@@ -4254,6 +4273,31 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
 
 
 <script>
+const openMonthlyPublicationDates = new Set();
+
+function groupMonthlyPublications(container, dateStr) {
+    const releases = container.querySelectorAll(':scope > .event-item.ev-pub');
+    if (!releases.length) return;
+
+    let group = container.querySelector(':scope > .monthly-pub-group');
+    if (!group) {
+        group = document.createElement('details');
+        group.className = 'monthly-pub-group ev-pub';
+        group.open = openMonthlyPublicationDates.has(dateStr);
+        const summary = document.createElement('summary');
+        summary.addEventListener('click', event => event.stopPropagation());
+        group.addEventListener('toggle', () => {
+            if (!group.isConnected) return;
+            if (group.open) openMonthlyPublicationDates.add(dateStr);
+            else openMonthlyPublicationDates.delete(dateStr);
+        });
+        group.appendChild(summary);
+        container.insertBefore(group, releases[0]);
+    }
+    group.append(...releases);
+    group.firstElementChild.textContent = `출간 ${group.childElementCount - 1}건`;
+}
+
 /* ===== LIV exact fix: monthly calendar work-click behavior only ===== */
 (function(){
   window.updateTasksHtml = function(dateStr, containerId, view, filter) {
@@ -4291,6 +4335,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
     }));
 
     el.innerHTML = hSys + hPub + hCov + hPrf1 + hPrf2 + hExt;
+    if (isMonthlyCalendar) groupMonthlyPublications(el, dateStr);
   };
 })();
 </script>
@@ -6768,6 +6813,7 @@ function openLivRecurringActions(taskId,view) {
             }
         });
 
+        if (container.id === `cal-day-${dateStr}`) groupMonthlyPublications(container, dateStr);
         sortScheduleContainer(container);
     }
 
@@ -6786,12 +6832,9 @@ function openLivRecurringActions(taskId,view) {
     function sortScheduleContainer(container) {
         if (!container) return;
 
-        const items = Array.from(container.children).filter(el => {
-            return el.classList && (
-                el.classList.contains('event-item') ||
-                el.classList.contains('week-evt-item')
-            );
-        });
+        const items = Array.from(container.children).filter(el =>
+            el.matches('.event-item, .week-evt-item, .monthly-pub-group')
+        );
 
         if (items.length < 2) return;
 
@@ -7043,7 +7086,8 @@ function openLivRecurringActions(taskId,view) {
         document.querySelectorAll('[id]').forEach(el => {
             const m = String(el.id || '').match(/(\d{4}-\d{2}-\d{2})/);
             if (m && el.querySelector && el.querySelector('.event-item, .week-evt-item')) {
-                markItems(m[1], el.id, currentView(), 'all');
+                const filter = el.id === `cal-day-${m[1]}` ? currentCalFilter : 'all';
+                markItems(m[1], el.id, currentView(), filter);
             }
         });
     }
@@ -9128,6 +9172,7 @@ function openLivRecurringActions(taskId,view) {
             }
         });
 
+        if (container.id === `cal-day-${dateStr}`) groupMonthlyPublications(container, dateStr);
         sortScheduleContainer(container);
     }
 
@@ -9146,12 +9191,9 @@ function openLivRecurringActions(taskId,view) {
     function sortScheduleContainer(container) {
         if (!container) return;
 
-        const items = Array.from(container.children).filter(el => {
-            return el.classList && (
-                el.classList.contains('event-item') ||
-                el.classList.contains('week-evt-item')
-            );
-        });
+        const items = Array.from(container.children).filter(el =>
+            el.matches('.event-item, .week-evt-item, .monthly-pub-group')
+        );
 
         if (items.length < 2) return;
 
@@ -9403,7 +9445,8 @@ function openLivRecurringActions(taskId,view) {
         document.querySelectorAll('[id]').forEach(el => {
             const m = String(el.id || '').match(/(\d{4}-\d{2}-\d{2})/);
             if (m && el.querySelector && el.querySelector('.event-item, .week-evt-item')) {
-                markItems(m[1], el.id, currentView(), 'all');
+                const filter = el.id === `cal-day-${m[1]}` ? currentCalFilter : 'all';
+                markItems(m[1], el.id, currentView(), filter);
             }
         });
     }
