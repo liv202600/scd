@@ -105,6 +105,9 @@
             background: var(--color-pub); color: #33483d; padding: 4px 6px;
             font-size: .75rem; font-weight: 700;
         }
+        .monthly-pub-group:has(> [data-schedule-complete]):not(:has(> .ev-pub:not([data-schedule-complete]))) > summary {
+            background: #f0f0f0; border-left-color: #bcbcbc; color: #595959;
+        }
         .monthly-pub-group[open] > summary { margin-bottom: 2px; }
         .monthly-pub-group .evt-title { white-space: normal; overflow-wrap: anywhere; }
         .day-box:has(.monthly-pub-group[open]) > [id^="cal-day-"] { flex-shrink: 0; }
@@ -4307,6 +4310,7 @@ function groupMonthlyPublications(container, dateStr) {
 
     let hSys='', hPub='', hCov='', hPrf1='', hPrf2='', hExt='';
     const done = 'text-decoration:line-through; background-color:#f0f0f0 !important; border-left-color:#ccc !important; color:#888 !important; opacity:0.6;';
+    const completionAttributes = completed => completed ? `data-schedule-complete style="${done}"` : '';
     const isMonthlyCalendar = view === 'calendar';
 
     (livData.extraTasks || [])
@@ -4314,7 +4318,7 @@ function groupMonthlyPublications(container, dateStr) {
       .sort((a,b)=>(b.fixed?1:0)-(a.fixed?1:0))
       .forEach(t => {
         const writerObj = t.writerId ? livData.writers.find(x=>x.id==t.writerId) : null;
-        const item = `<div class="event-item ${t.type}" style="${t.completed?done:''}" draggable="${t.fixed?'false':'true'}" ${t.fixed?'':`ondragstart="drag(event, 'extraTask', null, '${t.id}')"`} ondblclick="handleExtraTaskDblClick(event, '${t.id}', '${view}')" onclick="handleExtraTaskClick(event, '${t.id}', '${view}')" ${!t.fixed?`oncontextmenu="copyExtraTask(event, '${t.id}')"`:''}><span class="evt-title">[${extraTaskLabel(t.type)}] ${escapeHtml(t.title)}</span>${writerObj?`<span class="evt-writer">${escapeHtml(writerObj.name)}</span>`:''}</div>`;
+        const item = `<div class="event-item ${t.type}" ${completionAttributes(t.completed)} draggable="${t.fixed?'false':'true'}" ${t.fixed?'':`ondragstart="drag(event, 'extraTask', null, '${t.id}')"`} ondblclick="handleExtraTaskDblClick(event, '${t.id}', '${view}')" onclick="handleExtraTaskClick(event, '${t.id}', '${view}')" ${!t.fixed?`oncontextmenu="copyExtraTask(event, '${t.id}')"`:''}><span class="evt-title">[${extraTaskLabel(t.type)}] ${escapeHtml(t.title)}</span>${writerObj?`<span class="evt-writer">${escapeHtml(writerObj.name)}</span>`:''}</div>`;
         if(t.fixed || t.systemSettlement) hSys += item;
         else hExt += item;
       });
@@ -4326,7 +4330,7 @@ function groupMonthlyPublications(container, dateStr) {
         : `event.stopPropagation(); openWorkPage(${w.id}, ${work.id})`;
 
       const item = (cls, key, label) =>
-        `<div class="event-item ${cls}" style="${work.completedDates&&work.completedDates[key]?done:''}" draggable="true" ondragstart="drag(event, '${key}', ${w.id}, ${work.id})" ondblclick="completeWorkTask(${w.id}, ${work.id}, '${key}', '${view}')" onclick="${clickAction}"><span class="evt-title">[${label}] ${escapeHtml(work.title)}</span>${tag}</div>`;
+        `<div class="event-item ${cls}" ${completionAttributes(work.completedDates?.[key])} draggable="true" ondragstart="drag(event, '${key}', ${w.id}, ${work.id})" ondblclick="completeWorkTask(${w.id}, ${work.id}, '${key}', '${view}')" onclick="${clickAction}"><span class="evt-title">[${label}] ${escapeHtml(work.title)}</span>${tag}</div>`;
 
       if((filter==='all'||filter==='pub') && work.pubDate===dateStr) hPub += item('ev-pub','pubDate','출간');
       if((filter==='all'||filter==='cover') && work.coverDate===dateStr) hCov += item('ev-cover','coverDate','표지');
@@ -6792,6 +6796,7 @@ function openLivRecurringActions(taskId,view) {
                 item.classList.toggle('liv-v9-copied', !!copied);
                 if (copied && workTarget && workTarget.kind === 'work') {
                     const completed = !!(work._livCopiedCompleted && work._livCopiedCompleted[workTarget.key + ':' + date]);
+                    item.toggleAttribute('data-schedule-complete', completed);
                     item.style.textDecoration = completed ? 'line-through' : '';
                     item.style.opacity = completed ? '0.6' : '';
                 }
@@ -9151,6 +9156,7 @@ function openLivRecurringActions(taskId,view) {
                 item.classList.toggle('liv-v9-copied', !!copied);
                 if (copied && workTarget && workTarget.kind === 'work') {
                     const completed = !!(work._livCopiedCompleted && work._livCopiedCompleted[workTarget.key + ':' + date]);
+                    item.toggleAttribute('data-schedule-complete', completed);
                     item.style.textDecoration = completed ? 'line-through' : '';
                     item.style.opacity = completed ? '0.6' : '';
                 }
