@@ -220,7 +220,7 @@
             .main-container.view-calendar .evt-title { display: none !important; }
             .main-container.view-calendar .evt-writer { font-size: 0.55rem !important; margin: 0; padding: 0; }
 
-            .monthly-pub-group > summary { padding: 3px 1px; border-left-width: 2px; font-size: .65rem; }
+            .main-container.view-calendar .monthly-pub-group > summary { padding: 3px 1px; border-left-width: 2px; font-size: .65rem; }
             .main-container.view-calendar .day-box:has(.monthly-pub-group[open]) { overflow-y: auto !important; }
             .main-container.view-calendar .monthly-pub-group .event-item {
                 flex-direction: column; align-items: flex-start; height: auto; gap: 1px;
@@ -1050,6 +1050,24 @@
             el.innerHTML = hPub + hCov + hPrf1 + hPrf2 + hExt;
         }
 
+        const scheduleCategoryOrder = [
+            'ev-settlement', 'ev-pub', 'ev-proof1', 'ev-proof2', 'ev-cover',
+            'ev-task', 'ev-meeting', 'ev-email', 'ev-personal'
+        ];
+
+        function sortScheduleContainer(container) {
+            const rows = Array.from(container.children).filter(row =>
+                row.matches('.event-item, .week-evt-item, .monthly-pub-group')
+            );
+            const ranked = rows.map(row => {
+                const rank = scheduleCategoryOrder.findIndex(cls => row.classList.contains(cls));
+                return {row, rank: rank < 0 ? scheduleCategoryOrder.length : rank};
+            }).sort((a, b) => a.rank - b.rank);
+            if (ranked.some((entry, i) => entry.row !== rows[i])) {
+                container.append(...ranked.map(entry => entry.row));
+            }
+        }
+
         function calendarWorkAttributes(writerId, work, key) {
             const linkedSequel = key === 'pubDate' && work.parentId != null && work.parentId !== '';
             return `data-liv-v9-kind="work" data-liv-v9-writer-id="${escapeHtml(writerId)}" data-liv-v9-work-id="${escapeHtml(work.id)}" data-liv-v9-key="${escapeHtml(key)}"${linkedSequel ? ' data-linked-sequel' : ''}`;
@@ -1480,10 +1498,81 @@
             </div>`;
         }
 
-        function registeredWebtoonWorks(currentContract) {
-            const keys = new Set((livData.webtoons || []).map(item => `${item.writerId}|${item.workId}`));
-            if (currentContract) keys.delete(`${currentContract.writerId}|${currentContract.workId}`);
-            return keys;
+        function registeredWebtoonWorks() {
+            return new Set((livData.webtoons || []).map(item => `${item.writerId}|${item.workId}`));
+        }
+
+        function livVolumeTitle(value) {
+            const title = String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+            const plain = title.replace(/\s*(?:\(완(?:결)?\)|\[완(?:결)?\])$/, '')
+                .replace(/[(\[]\s*(?:제\s*)?(\d+)\s*권\s*[)\]]$/, ' $1권').trimEnd();
+            const suffix = plain.match(/(?:\s+제\s*|\s*)(\d+)\s*권$/);
+            return suffix ? {base: plain.slice(0, suffix.index).trim(), volume: Number(suffix[1])}
+                : {base: title, volume: null};
+        }
+
+        function livWorkSeriesRoots(works, contracts = []) {
+            const records = new Map(works.map(work => [String(work.id), work]));
+            const catalogIds = new Set(records.keys());
+            for (const contract of contracts) {
+                const id = String(contract.workId);
+                if (!records.has(id)) records.set(id, {id, title: contract.title});
+            }
+
+            const roots = new Map();
+            function root(id) {
+                let current = id;
+                while (roots.has(current)) current = roots.get(current);
+                if (id !== current) roots.set(id, current);
+                return current;
+            }
+            function link(a, b) {
+                const left = root(a), right = root(b);
+                if (left !== right) roots.set(right, left);
+            }
+
+            const linked = new Set();
+            const titles = new Map();
+            for (const [id, work] of records) {
+                if (work.parentId != null && work.parentId !== '') {
+                    const parent = String(work.parentId);
+                    link(parent, id);
+                    linked.add(parent);
+                    linked.add(id);
+                }
+                const {base, volume} = livVolumeTitle(work.title);
+                if (!base) continue;
+                if (!titles.has(base)) titles.set(base, []);
+                titles.get(base).push({id, volume});
+            }
+
+            // Older, manually entered volumes may have a number but no parent link.
+            // Only match exact titles within this writer and leave ambiguous series separate.
+            for (const volumes of titles.values()) {
+                if (volumes.length < 2 || !volumes.some(item => item.volume !== null)) continue;
+                const anchors = volumes.filter(item => catalogIds.has(root(item.id)) &&
+                    (linked.has(item.id) || item.volume == null || item.volume === 1));
+                if (new Set(anchors.map(item => root(item.id))).size > 1) continue;
+                const first = anchors[0] || volumes[0];
+                for (const item of volumes) link(first.id, item.id);
+            }
+
+            return new Map(Array.from(records.keys(), id => [id, root(id)]));
+        }
+
+        function unavailableWebtoonWorks(currentContract) {
+            const excluded = registeredWebtoonWorks();
+            for (const writer of livData.writers || []) {
+                const contracts = (livData.webtoons || []).filter(item => String(item.writerId) === String(writer.id));
+                if (!contracts.length) continue;
+                const series = livWorkSeriesRoots(writer.works || [], contracts);
+                const registered = new Set(contracts.map(contract => series.get(String(contract.workId))));
+                for (const [workId, seriesId] of series) {
+                    if (registered.has(seriesId)) excluded.add(`${writer.id}|${workId}`);
+                }
+            }
+            if (currentContract) excluded.delete(`${currentContract.writerId}|${currentContract.workId}`);
+            return excluded;
         }
 
         function getAllWorkOptions(excluded = new Set()) {
@@ -1501,7 +1590,7 @@
 
         function refreshWebtoonWorkSelect(currentContract, selection) {
             const select = document.getElementById('wt-modal-work');
-            select.innerHTML = getAllWorkOptions(registeredWebtoonWorks(currentContract));
+            select.innerHTML = getAllWorkOptions(unavailableWebtoonWorks(currentContract));
             select.value = selection;
             if (select.selectedIndex < 0) select.selectedIndex = 0;
             select.disabled = select.options.length === 1;
@@ -4161,9 +4250,9 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
     const existing = editing ? livData.webtoons.find(x => String(x.id) === String(currentEditingWebtoon)) : null;
 
     if (editing && !existing) return alert('이 웹툰 계약은 이미 삭제되었습니다. 등록 창을 다시 열어 주세요.');
-    if (registeredWebtoonWorks(existing).has(workSelect.value)) {
+    if (unavailableWebtoonWorks(existing).has(workSelect.value)) {
       refreshWebtoonWorkSelect(existing, existing ? `${existing.writerId}|${existing.workId}` : '');
-      return alert('이미 웹툰으로 등록된 작품입니다.');
+      return alert('이 시리즈는 이미 웹툰으로 등록되어 있습니다.');
     }
 
     const [writerId, workId] = workSelect.value.split('|');
@@ -4304,10 +4393,46 @@ const publicationTitleOrder = new Intl.Collator('ko', {numeric: true});
 function monthlyPublicationEntry(row) {
     const label = row.querySelector('.evt-title')?.textContent || '';
     const title = label.replace(/^\[[^\]]*\]\s*/, '').normalize('NFKC').trim();
-    const volumeTitle = title.replace(/\s*(?:\(완(?:결)?\)|\[완(?:결)?\])$/, '').trimEnd();
-    const volume = volumeTitle.match(/(\d+)\s*권[)\]]?$/);
-    const isSequel = row.hasAttribute('data-linked-sequel') || Number(volume?.[1]) >= 2;
-    return {row, title, isSequel};
+    const {volume} = livVolumeTitle(title);
+    const isSequel = row.hasAttribute('data-linked-sequel') || volume >= 2;
+    return {row, title, volume, isSequel};
+}
+
+function orderMonthlyPublications(entries) {
+    const byTitle = (a, b) => publicationTitleOrder.compare(a.title, b.title);
+    entries.sort((a, b) => Number(a.isSequel) - Number(b.isSequel) || byTitle(a, b));
+    if (!entries.some(entry => !entry.isSequel) || !entries.some(entry => entry.volume === 2)) return entries;
+
+    const writerRoots = new Map();
+    const series = new Map();
+    for (const entry of entries) {
+        const {livV9WriterId: writerId, livV9WorkId: workId} = entry.row.dataset;
+        if (!writerId || !workId) continue;
+        if (!writerRoots.has(writerId)) {
+            const writer = (livData.writers || []).find(item => String(item.id) === writerId);
+            writerRoots.set(writerId, livWorkSeriesRoots(writer?.works || []));
+        }
+        const root = writerRoots.get(writerId).get(workId);
+        if (root == null) continue;
+        const key = JSON.stringify([writerId, root]);
+        if (!series.has(key)) series.set(key, []);
+        series.get(key).push(entry);
+    }
+
+    const paired = [];
+    const pairedEntries = new Set();
+    for (const volumes of series.values()) {
+        if (!volumes.some(entry => !entry.isSequel && (entry.volume == null || entry.volume === 1)) ||
+            !volumes.some(entry => entry.volume === 2)) continue;
+        // Unnumbered linked sequels follow the identifiable volumes of this series.
+        volumes.sort((a, b) => Number(a.isSequel) - Number(b.isSequel) ||
+            (a.volume ?? Infinity) - (b.volume ?? Infinity) || byTitle(a, b));
+        paired.push(...volumes);
+        for (const entry of volumes) pairedEntries.add(entry);
+    }
+    if (!paired.length) return entries;
+    const remaining = entries.filter(entry => !pairedEntries.has(entry));
+    return [...remaining.filter(entry => !entry.isSequel), ...paired, ...remaining.filter(entry => entry.isSequel)];
 }
 
 function groupMonthlyPublications(container, dateStr) {
@@ -4330,8 +4455,7 @@ function groupMonthlyPublications(container, dateStr) {
         container.insertBefore(group, releases[0]);
     }
     const existing = group.querySelectorAll(':scope > .event-item.ev-pub');
-    const entries = [...existing, ...releases].map(monthlyPublicationEntry);
-    entries.sort((a, b) => Number(a.isSequel) - Number(b.isSequel) || publicationTitleOrder.compare(a.title, b.title));
+    const entries = orderMonthlyPublications([...existing, ...releases].map(monthlyPublicationEntry));
     group.append(...entries.map(entry => entry.row));
 
     const sequels = entries.filter(entry => entry.isSequel).length;
@@ -4377,7 +4501,11 @@ function groupMonthlyPublications(container, dateStr) {
     }));
 
     el.innerHTML = hSys + hPub + hCov + hPrf1 + hPrf2 + hExt;
-    if (isMonthlyCalendar) groupMonthlyPublications(el, dateStr);
+    if (view === 'dashboard') el.dataset.deskDate = dateStr;
+    if (isMonthlyCalendar || view === 'dashboard') {
+      groupMonthlyPublications(el, dateStr);
+      sortScheduleContainer(el);
+    }
   };
 })();
 </script>
@@ -5702,18 +5830,6 @@ function openLivRecurringActions(taskId,view) {
         'ev-rest': 30
     };
 
-    const ORDER = [
-        'settlement-top',
-        'ev-pub',
-        'ev-proof1',
-        'ev-proof2',
-        'ev-cover',
-        'ev-task',
-        'ev-meeting',
-        'ev-email',
-        'ev-personal'
-    ];
-
     function hasData() {
         return typeof livData !== 'undefined' && livData;
     }
@@ -6853,56 +6969,19 @@ function openLivRecurringActions(taskId,view) {
             }
         });
 
-        if (container.id === `cal-day-${dateStr}`) groupMonthlyPublications(container, dateStr);
+        if (container.id === `cal-day-${dateStr}` || container.dataset.deskDate === dateStr) {
+            groupMonthlyPublications(container, dateStr);
+        }
         sortScheduleContainer(container);
-    }
-
-    function priority(item) {
-        const text = cleanText(item.textContent);
-
-        if (item.classList.contains('ev-settlement')) return 0;
-
-        for (let i = 1; i < ORDER.length; i++) {
-            if (item.classList.contains(ORDER[i])) return i;
-        }
-
-        return 99;
-    }
-
-    function sortScheduleContainer(container) {
-        if (!container) return;
-
-        const items = Array.from(container.children).filter(el =>
-            el.matches('.event-item, .week-evt-item, .monthly-pub-group')
-        );
-
-        if (items.length < 2) return;
-
-        const sorted = items
-            .map((el, index) => ({ el, index, priority: priority(el) }))
-            .sort((a, b) => {
-                if (a.priority !== b.priority) return a.priority - b.priority;
-                return a.index - b.index;
-            });
-
-        let changed = false;
-        for (let i = 0; i < items.length; i++) {
-            if (items[i] !== sorted[i].el) {
-                changed = true;
-                break;
-            }
-        }
-
-        if (!changed) return;
-
-        sorted.forEach(obj => container.appendChild(obj.el));
     }
 
     function rerenderCalendar() {
         const main = document.getElementById('main-view');
 
         try {
-            if (currentView() === 'week-calendar' && typeof renderWeekCalendar === 'function') {
+            if (currentView() === 'dashboard') {
+                renderDashboard(main);
+            } else if (currentView() === 'week-calendar' && typeof renderWeekCalendar === 'function') {
                 renderWeekCalendar(main);
             } else if (typeof renderCalendar === 'function') {
                 renderCalendar(main);
@@ -7124,10 +7203,11 @@ function openLivRecurringActions(taskId,view) {
 
     function markVisibleCalendar() {
         document.querySelectorAll('[id]').forEach(el => {
-            const m = String(el.id || '').match(/(\d{4}-\d{2}-\d{2})/);
-            if (m && el.querySelector && el.querySelector('.event-item, .week-evt-item')) {
-                const filter = el.id === `cal-day-${m[1]}` ? currentCalFilter : 'all';
-                markItems(m[1], el.id, currentView(), filter);
+            const deskDate = el.dataset.deskDate;
+            const date = deskDate || String(el.id || '').match(/\d{4}-\d{2}-\d{2}/)?.[0];
+            if (date && (deskDate || el.querySelector('.event-item, .week-evt-item'))) {
+                const filter = el.id === `cal-day-${date}` ? currentCalFilter : 'all';
+                markItems(date, el.id, deskDate ? 'dashboard' : currentView(), filter);
             }
         });
     }
@@ -8059,18 +8139,6 @@ function openLivRecurringActions(taskId,view) {
         'ev-rest': 30
     };
 
-    const ORDER = [
-        'settlement-top',
-        'ev-pub',
-        'ev-proof1',
-        'ev-proof2',
-        'ev-cover',
-        'ev-task',
-        'ev-meeting',
-        'ev-email',
-        'ev-personal'
-    ];
-
     function hasData() {
         return typeof livData !== 'undefined' && livData;
     }
@@ -9210,56 +9278,19 @@ function openLivRecurringActions(taskId,view) {
             }
         });
 
-        if (container.id === `cal-day-${dateStr}`) groupMonthlyPublications(container, dateStr);
+        if (container.id === `cal-day-${dateStr}` || container.dataset.deskDate === dateStr) {
+            groupMonthlyPublications(container, dateStr);
+        }
         sortScheduleContainer(container);
-    }
-
-    function priority(item) {
-        const text = cleanText(item.textContent);
-
-        if (item.classList.contains('ev-settlement')) return 0;
-
-        for (let i = 1; i < ORDER.length; i++) {
-            if (item.classList.contains(ORDER[i])) return i;
-        }
-
-        return 99;
-    }
-
-    function sortScheduleContainer(container) {
-        if (!container) return;
-
-        const items = Array.from(container.children).filter(el =>
-            el.matches('.event-item, .week-evt-item, .monthly-pub-group')
-        );
-
-        if (items.length < 2) return;
-
-        const sorted = items
-            .map((el, index) => ({ el, index, priority: priority(el) }))
-            .sort((a, b) => {
-                if (a.priority !== b.priority) return a.priority - b.priority;
-                return a.index - b.index;
-            });
-
-        let changed = false;
-        for (let i = 0; i < items.length; i++) {
-            if (items[i] !== sorted[i].el) {
-                changed = true;
-                break;
-            }
-        }
-
-        if (!changed) return;
-
-        sorted.forEach(obj => container.appendChild(obj.el));
     }
 
     function rerenderCalendar() {
         const main = document.getElementById('main-view');
 
         try {
-            if (currentView() === 'week-calendar' && typeof renderWeekCalendar === 'function') {
+            if (currentView() === 'dashboard') {
+                renderDashboard(main);
+            } else if (currentView() === 'week-calendar' && typeof renderWeekCalendar === 'function') {
                 renderWeekCalendar(main);
             } else if (typeof renderCalendar === 'function') {
                 renderCalendar(main);
@@ -9481,10 +9512,11 @@ function openLivRecurringActions(taskId,view) {
 
     function markVisibleCalendar() {
         document.querySelectorAll('[id]').forEach(el => {
-            const m = String(el.id || '').match(/(\d{4}-\d{2}-\d{2})/);
-            if (m && el.querySelector && el.querySelector('.event-item, .week-evt-item')) {
-                const filter = el.id === `cal-day-${m[1]}` ? currentCalFilter : 'all';
-                markItems(m[1], el.id, currentView(), filter);
+            const deskDate = el.dataset.deskDate;
+            const date = deskDate || String(el.id || '').match(/\d{4}-\d{2}-\d{2}/)?.[0];
+            if (date && (deskDate || el.querySelector('.event-item, .week-evt-item'))) {
+                const filter = el.id === `cal-day-${date}` ? currentCalFilter : 'all';
+                markItems(date, el.id, deskDate ? 'dashboard' : currentView(), filter);
             }
         });
     }
