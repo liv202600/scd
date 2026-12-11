@@ -108,6 +108,8 @@
         .monthly-pub-group:has(> [data-schedule-complete]):not(:has(> .ev-pub:not([data-schedule-complete]))) > summary {
             background: #f0f0f0; border-left-color: #bcbcbc; color: #595959;
         }
+        .monthly-pub-group > summary > span { display: inline-block; }
+        .monthly-pub-group > summary > span + span { font-weight: 500; }
         .monthly-pub-group[open] > summary { margin-bottom: 2px; }
         .monthly-pub-group .evt-title { white-space: normal; overflow-wrap: anywhere; }
         .day-box:has(.monthly-pub-group[open]) > [id^="cal-day-"] { flex-shrink: 0; }
@@ -1048,8 +1050,9 @@
             el.innerHTML = hPub + hCov + hPrf1 + hPrf2 + hExt;
         }
 
-        function calendarWorkAttributes(writerId, workId, key) {
-            return `data-liv-v9-kind="work" data-liv-v9-writer-id="${escapeHtml(writerId)}" data-liv-v9-work-id="${escapeHtml(workId)}" data-liv-v9-key="${key}"`;
+        function calendarWorkAttributes(writerId, work, key) {
+            const linkedSequel = key === 'pubDate' && work.parentId != null && work.parentId !== '';
+            return `data-liv-v9-kind="work" data-liv-v9-writer-id="${escapeHtml(writerId)}" data-liv-v9-work-id="${escapeHtml(work.id)}" data-liv-v9-key="${escapeHtml(key)}"${linkedSequel ? ' data-linked-sequel' : ''}`;
         }
 
         function dayDetailRow(source) {
@@ -2183,10 +2186,10 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
     });
     livData.writers.forEach(w => (w.works||[]).forEach(wk => {
       const wt=`<span class="week-evt-writer">${escapeHtml(w.name)}</span>`;
-      if(wk.pubDate===ds) hPub+=`<div class="week-evt-item ev-pub" ${calendarWorkAttributes(w.id, wk.id, 'pubDate')} style="${wk.completedDates&&wk.completedDates.pubDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[출] ${escapeHtml(wk.title)}</span>${wt}</div>`;
-      if(wk.coverDate===ds) hCov+=`<div class="week-evt-item ev-cover" ${calendarWorkAttributes(w.id, wk.id, 'coverDate')} style="${wk.completedDates&&wk.completedDates.coverDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[표] ${escapeHtml(wk.title)}</span>${wt}</div>`;
-      if(wk.proofDate===ds) hPrf1+=`<div class="week-evt-item ev-proof1" ${calendarWorkAttributes(w.id, wk.id, 'proofDate')} style="${wk.completedDates&&wk.completedDates.proofDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[1교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
-      if(wk.proofDate2===ds) hPrf2+=`<div class="week-evt-item ev-proof2" ${calendarWorkAttributes(w.id, wk.id, 'proofDate2')} style="${wk.completedDates&&wk.completedDates.proofDate2?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[2교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.pubDate===ds) hPub+=`<div class="week-evt-item ev-pub" ${calendarWorkAttributes(w.id, wk, 'pubDate')} style="${wk.completedDates&&wk.completedDates.pubDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[출] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.coverDate===ds) hCov+=`<div class="week-evt-item ev-cover" ${calendarWorkAttributes(w.id, wk, 'coverDate')} style="${wk.completedDates&&wk.completedDates.coverDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[표] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.proofDate===ds) hPrf1+=`<div class="week-evt-item ev-proof1" ${calendarWorkAttributes(w.id, wk, 'proofDate')} style="${wk.completedDates&&wk.completedDates.proofDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[1교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.proofDate2===ds) hPrf2+=`<div class="week-evt-item ev-proof2" ${calendarWorkAttributes(w.id, wk, 'proofDate2')} style="${wk.completedDates&&wk.completedDates.proofDate2?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[2교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
     }));
     el.innerHTML = hSys + hPub + hCov + hPrf1 + hPrf2 + hExt;
   };
@@ -4296,6 +4299,16 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
 
 <script>
 const openMonthlyPublicationDates = new Set();
+const publicationTitleOrder = new Intl.Collator('ko', {numeric: true});
+
+function monthlyPublicationEntry(row) {
+    const label = row.querySelector('.evt-title')?.textContent || '';
+    const title = label.replace(/^\[[^\]]*\]\s*/, '').normalize('NFKC').trim();
+    const volumeTitle = title.replace(/\s*(?:\(완(?:결)?\)|\[완(?:결)?\])$/, '').trimEnd();
+    const volume = volumeTitle.match(/(\d+)\s*권[)\]]?$/);
+    const isSequel = row.hasAttribute('data-linked-sequel') || Number(volume?.[1]) >= 2;
+    return {row, title, isSequel};
+}
 
 function groupMonthlyPublications(container, dateStr) {
     const releases = container.querySelectorAll(':scope > .event-item.ev-pub');
@@ -4316,8 +4329,14 @@ function groupMonthlyPublications(container, dateStr) {
         group.appendChild(summary);
         container.insertBefore(group, releases[0]);
     }
-    group.append(...releases);
-    group.firstElementChild.textContent = `출간 ${group.childElementCount - 1}건`;
+    const existing = group.querySelectorAll(':scope > .event-item.ev-pub');
+    const entries = [...existing, ...releases].map(monthlyPublicationEntry);
+    entries.sort((a, b) => Number(a.isSequel) - Number(b.isSequel) || publicationTitleOrder.compare(a.title, b.title));
+    group.append(...entries.map(entry => entry.row));
+
+    const sequels = entries.filter(entry => entry.isSequel).length;
+    const newWorks = entries.length - sequels;
+    group.firstElementChild.innerHTML = `<span>출간 ${entries.length}건</span> <span>신작 ${newWorks}건</span> <span>후속권 ${sequels}건</span>`;
 }
 
 /* ===== LIV exact fix: monthly calendar work-click behavior only ===== */
@@ -4349,7 +4368,7 @@ function groupMonthlyPublications(container, dateStr) {
         : `event.stopPropagation(); openWorkPage(${w.id}, ${work.id})`;
 
       const item = (cls, key, label) =>
-        `<div class="event-item ${cls}" ${calendarWorkAttributes(w.id, work.id, key)} ${completionAttributes(work.completedDates?.[key])} draggable="true" ondragstart="drag(event, '${key}', ${w.id}, ${work.id})" ondblclick="completeWorkTask(${w.id}, ${work.id}, '${key}', '${view}')" onclick="${clickAction}"><span class="evt-title">[${label}] ${escapeHtml(work.title)}</span>${tag}</div>`;
+        `<div class="event-item ${cls}" ${calendarWorkAttributes(w.id, work, key)} ${completionAttributes(work.completedDates?.[key])} draggable="true" ondragstart="drag(event, '${key}', ${w.id}, ${work.id})" ondblclick="completeWorkTask(${w.id}, ${work.id}, '${key}', '${view}')" onclick="${clickAction}"><span class="evt-title">[${label}] ${escapeHtml(work.title)}</span>${tag}</div>`;
 
       if((filter==='all'||filter==='pub') && work.pubDate===dateStr) hPub += item('ev-pub','pubDate','출간');
       if((filter==='all'||filter==='cover') && work.coverDate===dateStr) hCov += item('ev-cover','coverDate','표지');
@@ -6774,10 +6793,7 @@ function openLivRecurringActions(taskId,view) {
 
                     html += `
                         <div class="${itemClass} ${info.cls}"
-                             data-liv-v9-kind="work"
-                             data-liv-v9-writer-id="${esc(writer.id)}"
-                             data-liv-v9-work-id="${esc(work.id)}"
-                             data-liv-v9-key="${esc(key)}"
+                             ${calendarWorkAttributes(writer.id, work, key)}
                              data-liv-v9-date="${esc(dateStr)}">
                             <span class="${titleClass}">[${info.label}] ${esc(work.title)}</span>
                             <span class="${writerClass}">${esc(writer.name)}</span>
@@ -9134,10 +9150,7 @@ function openLivRecurringActions(taskId,view) {
 
                     html += `
                         <div class="${itemClass} ${info.cls}"
-                             data-liv-v9-kind="work"
-                             data-liv-v9-writer-id="${esc(writer.id)}"
-                             data-liv-v9-work-id="${esc(work.id)}"
-                             data-liv-v9-key="${esc(key)}"
+                             ${calendarWorkAttributes(writer.id, work, key)}
                              data-liv-v9-date="${esc(dateStr)}">
                             <span class="${titleClass}">[${info.label}] ${esc(work.title)}</span>
                             <span class="${writerClass}">${esc(writer.name)}</span>
