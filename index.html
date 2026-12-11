@@ -121,6 +121,13 @@
         .ev-settlement .evt-writer, .ev-settlement .week-evt-writer { background: rgba(255,255,255,0.25); color:#fff; }
         .ev-personal { background: var(--color-personal); border-left-color: #8ecae6; }
         .clickable-title { cursor: pointer; }
+        #day-modal-list .event-item { gap: 6px; padding: 10px; flex: 0 0 auto; cursor: default; }
+        #day-modal-list .evt-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+        #day-modal-list .day-work-link {
+            background: none; border: 0; padding: 0; font: inherit; color: inherit;
+            text-align: left; text-decoration: inherit;
+        }
+        #day-modal-list .day-work-link:hover { text-decoration: underline; }
         .clickable-title:hover { color: var(--main-pink); text-decoration: underline; }
         .date-red { color: #e63946 !important; font-weight: 800; }
         .holiday-name { color: #e63946; font-size: 0.6rem; font-weight: 700; margin-left: 3px; word-break: keep-all; }
@@ -987,6 +994,7 @@
             h += `</div><div style="font-size:0.6rem; text-align:center; margin-top:5px; color:#ff85a2; font-weight:bold;">WEEKLY NAV</div></div></div></div>`;
             c.innerHTML = h;
             days.forEach(d => { const ds = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; updateWeekTasksHtml(ds, `week-day-${ds}`); });
+            refreshOpenDayModal();
         }
 
         function updateTasksHtml(dateStr, containerId, view, filter) {
@@ -1040,27 +1048,58 @@
             el.innerHTML = hPub + hCov + hPrf1 + hPrf2 + hExt;
         }
 
-        function openDayModal(e, ds) {
-            if(e.target.closest('.event-item') || e.target.closest('.week-evt-item')) return;
-            document.getElementById('day-modal-title').innerText = ds;
-            let hPub='', hCov='', hPrf1='', hPrf2='', hExt='';
-            let cSty = 'text-decoration:line-through; background-color:#f0f0f0 !important; color:#888 !important; opacity:0.6;';
-            
-            livData.writers.forEach(w => (w.works||[]).forEach(wk => {
-                let isPubC = wk.completedDates && wk.completedDates.pubDate;
-                let isCovC = wk.completedDates && wk.completedDates.coverDate;
-                let isPrf1C = wk.completedDates && wk.completedDates.proofDate;
-                let isPrf2C = wk.completedDates && wk.completedDates.proofDate2;
+        function calendarWorkAttributes(writerId, workId, key) {
+            return `data-liv-v9-kind="work" data-liv-v9-writer-id="${escapeHtml(writerId)}" data-liv-v9-work-id="${escapeHtml(workId)}" data-liv-v9-key="${key}"`;
+        }
 
-                if(wk.pubDate===ds) hPub+=`<div class="event-item ev-pub" style="padding:10px; ${isPubC ? cSty : ''}"><b>[출간]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> <span class="evt-writer">${escapeHtml(w.name)}</span></div>`;
-                if(wk.coverDate===ds) hCov+=`<div class="event-item ev-cover" style="padding:10px; ${isCovC ? cSty : ''}"><b>[표지]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> <span class="evt-writer">${escapeHtml(w.name)}</span></div>`;
-                if(wk.proofDate===ds) hPrf1+=`<div class="event-item ev-proof1" style="padding:10px; ${isPrf1C ? cSty : ''}"><b>[1교]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> <span class="evt-writer">${escapeHtml(w.name)}</span></div>`;
-                if(wk.proofDate2===ds) hPrf2+=`<div class="event-item ev-proof2" style="padding:10px; ${isPrf2C ? cSty : ''}"><b>[2교]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> <span class="evt-writer">${escapeHtml(w.name)}</span></div>`;
-            }));
-            if(livData.extraTasks) livData.extraTasks.forEach(t=>{ if(t.date===ds){ const wo=t.writerId?livData.writers.find(x=>x.id==t.writerId):null; hExt+=`<div class="event-item ${t.type}" style="padding:10px; ${t.completed ? cSty : ''}" ondblclick="handleExtraTaskDblClick(event, ${t.id}, '${currentViewName}')" onclick="handleExtraTaskClick(event, ${t.id}, '${currentViewName}')"><b>[${extraTaskLabel(t.type)}]</b> ${escapeHtml(t.title)} ${wo?`<span class="evt-writer">${escapeHtml(wo.name)}</span>`:''}</div>`; }});
-            let finalH = hPub + hCov + hPrf1 + hPrf2 + hExt;
-            document.getElementById('day-modal-list').innerHTML = finalH || '<div style="color:#999; text-align:center; padding:40px 0;">일정이 없습니다.</div>';
-            document.getElementById('day-modal').classList.add('show');
+        function dayDetailRow(source) {
+            const row = source.cloneNode(true);
+            row.classList.replace('week-evt-item', 'event-item');
+            row.removeAttribute('draggable');
+            row.removeAttribute('ondragstart');
+            const title = row.querySelector('.evt-title, .week-evt-title');
+            title?.classList.replace('week-evt-title', 'evt-title');
+            row.querySelector('.week-evt-writer')?.classList.replace('week-evt-writer', 'evt-writer');
+
+            if (row.dataset.livV9Kind === 'work' && title) {
+                row.removeAttribute('onclick');
+                row.removeAttribute('ondblclick');
+                if (row.dataset.livV9Copied !== '1') {
+                    const link = document.createElement('button');
+                    link.type = 'button';
+                    link.className = 'evt-title clickable-title day-work-link';
+                    link.textContent = title.textContent;
+                    link.onclick = () => {
+                        closeDayModal();
+                        openWorkPage(row.dataset.livV9WriterId, row.dataset.livV9WorkId);
+                    };
+                    title.replaceWith(link);
+                }
+            }
+            return row;
+        }
+
+        function refreshOpenDayModal() {
+            const modal = document.getElementById('day-modal');
+            if (!modal.classList.contains('show')) return;
+            const source = document.getElementById(modal.dataset.sourceId);
+            if (!source) return closeDayModal();
+
+            const list = document.getElementById('day-modal-list');
+            const rows = source.querySelectorAll('.event-item, .week-evt-item');
+            if (rows.length) list.replaceChildren(...Array.from(rows, dayDetailRow));
+            else list.innerHTML = '<div style="color:#999; text-align:center; padding:40px 0;">일정이 없습니다.</div>';
+        }
+
+        function openDayModal(e, ds) {
+            if (e.target.closest('.event-item, .week-evt-item, .monthly-pub-group > summary')) return;
+            const source = document.getElementById('cal-day-' + ds) || document.getElementById('week-day-' + ds);
+            if (!source) return;
+            const modal = document.getElementById('day-modal');
+            modal.dataset.sourceId = source.id;
+            document.getElementById('day-modal-title').textContent = ds;
+            modal.classList.add('show');
+            refreshOpenDayModal();
         }
         function closeDayModal() { document.getElementById('day-modal').classList.remove('show'); }
 
@@ -1851,6 +1890,7 @@ function renderCalendar(c) {
   for(let i=0;i<fd;i++) h += `<div></div>`;
   for(let i=1;i<=dim;i++) { const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`; h += `<div class="day-box ${ds===td?'today':''}" ondragover="allowDrop(event)" ondrop="drop(event, '${ds}')" onclick="openDayModal(event,'${ds}')" oncontextmenu="pasteCopiedTask(event,'${ds}')"><div class="day-num">${dateNumHtml(ds, i, true)}</div><div id="cal-day-${ds}" style="display:flex; flex-direction:column; gap:2px; min-height:10px;"></div></div>`; }
   c.innerHTML = h + `</div></div>`; for(let i=1;i<=dim;i++) updateTasksHtml(`${y}-${String(m+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`, `cal-day-${y}-${String(m+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`, 'calendar', currentCalFilter);
+  refreshOpenDayModal();
 }
 
 function updateTasksHtml(dateStr, containerId, view, filter) {
@@ -2143,33 +2183,12 @@ document.addEventListener('DOMContentLoaded', ()=>{ gwSetupUi(); if (firebaseLoa
     });
     livData.writers.forEach(w => (w.works||[]).forEach(wk => {
       const wt=`<span class="week-evt-writer">${escapeHtml(w.name)}</span>`;
-      if(wk.pubDate===ds) hPub+=`<div class="week-evt-item ev-pub" style="${wk.completedDates&&wk.completedDates.pubDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[출] ${escapeHtml(wk.title)}</span>${wt}</div>`;
-      if(wk.coverDate===ds) hCov+=`<div class="week-evt-item ev-cover" style="${wk.completedDates&&wk.completedDates.coverDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[표] ${escapeHtml(wk.title)}</span>${wt}</div>`;
-      if(wk.proofDate===ds) hPrf1+=`<div class="week-evt-item ev-proof1" style="${wk.completedDates&&wk.completedDates.proofDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[1교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
-      if(wk.proofDate2===ds) hPrf2+=`<div class="week-evt-item ev-proof2" style="${wk.completedDates&&wk.completedDates.proofDate2?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[2교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.pubDate===ds) hPub+=`<div class="week-evt-item ev-pub" ${calendarWorkAttributes(w.id, wk.id, 'pubDate')} style="${wk.completedDates&&wk.completedDates.pubDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[출] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.coverDate===ds) hCov+=`<div class="week-evt-item ev-cover" ${calendarWorkAttributes(w.id, wk.id, 'coverDate')} style="${wk.completedDates&&wk.completedDates.coverDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[표] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.proofDate===ds) hPrf1+=`<div class="week-evt-item ev-proof1" ${calendarWorkAttributes(w.id, wk.id, 'proofDate')} style="${wk.completedDates&&wk.completedDates.proofDate?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[1교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
+      if(wk.proofDate2===ds) hPrf2+=`<div class="week-evt-item ev-proof2" ${calendarWorkAttributes(w.id, wk.id, 'proofDate2')} style="${wk.completedDates&&wk.completedDates.proofDate2?done:''}"><span class="week-evt-title clickable-title" onclick="event.stopPropagation(); openWorkPage(${w.id}, ${wk.id})">[2교] ${escapeHtml(wk.title)}</span>${wt}</div>`;
     }));
     el.innerHTML = hSys + hPub + hCov + hPrf1 + hPrf2 + hExt;
-  };
-
-  window.openDayModal = function(e, ds) {
-    if(e.target.closest('.event-item') || e.target.closest('.week-evt-item')) return;
-    ensureMonthlySettlementTasks();
-    document.getElementById('day-modal-title').innerText = ds;
-    let hSys='', hNormal='';
-    const done='text-decoration:line-through; background-color:#f0f0f0 !important; color:#888 !important; opacity:0.6;';
-    (livData.extraTasks||[]).filter(t=>t.date===ds).sort((a,b)=>(b.fixed?1:0)-(a.fixed?1:0)).forEach(t => {
-      const row=`<div class="event-item ${t.type}" style="padding:10px; ${t.completed?done:''}" ondblclick="handleExtraTaskDblClick(event, '${t.id}', '${currentViewName}')" onclick="handleExtraTaskClick(event, '${t.id}', '${currentViewName}')"><b>[${extraTaskLabel(t.type)}]</b> ${escapeHtml(t.title)}</div>`;
-      if(t.fixed || t.systemSettlement) hSys += row; else hNormal += row;
-    });
-    livData.writers.forEach(w => (w.works||[]).forEach(wk => {
-      const tag=`<span class="evt-writer">${escapeHtml(w.name)}</span>`;
-      if(wk.pubDate===ds) hNormal+=`<div class="event-item ev-pub" style="padding:10px; ${wk.completedDates&&wk.completedDates.pubDate?done:''}"><b>[출간]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> ${tag}</div>`;
-      if(wk.coverDate===ds) hNormal+=`<div class="event-item ev-cover" style="padding:10px; ${wk.completedDates&&wk.completedDates.coverDate?done:''}"><b>[표지]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> ${tag}</div>`;
-      if(wk.proofDate===ds) hNormal+=`<div class="event-item ev-proof1" style="padding:10px; ${wk.completedDates&&wk.completedDates.proofDate?done:''}"><b>[1교]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> ${tag}</div>`;
-      if(wk.proofDate2===ds) hNormal+=`<div class="event-item ev-proof2" style="padding:10px; ${wk.completedDates&&wk.completedDates.proofDate2?done:''}"><b>[2교]</b> <span class="clickable-title" onclick="event.stopPropagation(); closeDayModal(); openWorkPage(${w.id}, ${wk.id})">${escapeHtml(wk.title)}</span> ${tag}</div>`;
-    }));
-    document.getElementById('day-modal-list').innerHTML = hSys + hNormal || '<div style="color:#999; text-align:center; padding:40px 0;">일정이 없습니다.</div>';
-    document.getElementById('day-modal').classList.add('show');
   };
 
   window.renderFilteredWriters = function() {
@@ -4330,7 +4349,7 @@ function groupMonthlyPublications(container, dateStr) {
         : `event.stopPropagation(); openWorkPage(${w.id}, ${work.id})`;
 
       const item = (cls, key, label) =>
-        `<div class="event-item ${cls}" ${completionAttributes(work.completedDates?.[key])} draggable="true" ondragstart="drag(event, '${key}', ${w.id}, ${work.id})" ondblclick="completeWorkTask(${w.id}, ${work.id}, '${key}', '${view}')" onclick="${clickAction}"><span class="evt-title">[${label}] ${escapeHtml(work.title)}</span>${tag}</div>`;
+        `<div class="event-item ${cls}" ${calendarWorkAttributes(w.id, work.id, key)} ${completionAttributes(work.completedDates?.[key])} draggable="true" ondragstart="drag(event, '${key}', ${w.id}, ${work.id})" ondblclick="completeWorkTask(${w.id}, ${work.id}, '${key}', '${view}')" onclick="${clickAction}"><span class="evt-title">[${label}] ${escapeHtml(work.title)}</span>${tag}</div>`;
 
       if((filter==='all'||filter==='pub') && work.pubDate===dateStr) hPub += item('ev-pub','pubDate','출간');
       if((filter==='all'||filter==='cover') && work.coverDate===dateStr) hCov += item('ev-cover','coverDate','표지');
